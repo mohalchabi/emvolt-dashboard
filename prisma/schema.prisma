@@ -30,6 +30,7 @@ model Staff {
   createdAt  DateTime @default(now())
 
   dailyReports     DailyReport[]         @relation("DailyReportStaff")
+  leadAutoAssign   LeadAutoAssign?       @relation("LeadAutoAssignStaff")
   assignedLeads    Lead[]                @relation("LeadAssignedStaff")
   assignedClients  Client[]              @relation("ClientAssignedTrainer")
   sessions         Session[]             @relation("SessionTrainer")
@@ -65,6 +66,16 @@ model Lead {
   assignedStaffId String?
   assignedStaff   Staff? @relation("LeadAssignedStaff", fields: [assignedStaffId], references: [id])
 
+  // Set when the lead is taken off everyone's working lists, for example when a
+  // fresh list replaces the old one. The lead and its call history stay, so
+  // reports for past months still add up; it just stops being worked.
+  archivedAt DateTime?
+
+  // Where a bulk-imported lead came from, and its place in that list (0 = call
+  // first). Lets the next batch be handed out from where the last one stopped.
+  importBatch String?
+  importRank  Int?
+
   convertedClient Client?
   sessions        Session[]            @relation("SessionLead")
   activityLogs    ActivityLog[]        @relation("ActivityLogLead")
@@ -73,6 +84,8 @@ model Lead {
   @@index([status])
   @@index([assignedStaffId])
   @@index([createdAt])
+  @@index([archivedAt])
+  @@index([importBatch, importRank])
 }
 
 // One row per contact attempt a staff member logs against a lead — how they
@@ -495,4 +508,22 @@ model ClockEvent {
 
   @@index([staffId, at])
   @@index([at])
+}
+
+/// How many leads one person is handed automatically each working day.
+/// One row per person in the daily handout; no row means they get none.
+model LeadAutoAssign {
+  staffId    String   @id
+  staff      Staff    @relation("LeadAutoAssignStaff", fields: [staffId], references: [id], onDelete: Cascade)
+  dailyCount Int
+  updatedAt  DateTime @updatedAt
+}
+
+/// One row per gym day the daily handout ran. Claimed before any lead moves,
+/// so a retried or doubled cron call can't hand out a second batch that day.
+model LeadAutoAssignRun {
+  /// Midnight at the gym on the day it ran.
+  day       DateTime @id
+  assigned  Int      @default(0)
+  createdAt DateTime @default(now())
 }

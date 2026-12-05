@@ -79,7 +79,9 @@ export async function StaffOverview({
       isManager || isFrontDesk
         ? prisma.client.count({ where: { status: "active" } })
         : Promise.resolve(0),
-      isManager ? prisma.lead.count({ where: { status: { in: OPEN_LEAD_STATUSES } } }) : Promise.resolve(0),
+      isManager
+        ? prisma.lead.count({ where: { archivedAt: null, status: { in: OPEN_LEAD_STATUSES } } })
+        : Promise.resolve(0),
       // Petty cash only shows up for whoever is actually carrying some.
       prisma.walletTransaction.findMany({
         where: { category: PETTY_CASH_CATEGORY, payeeStaffId: staffId },

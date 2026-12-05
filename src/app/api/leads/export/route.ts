@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
 
   const leads = await prisma.lead.findMany({
     where: {
+      archivedAt: null,
       status,
       section,
       assignedStaffId: assigned === "assigned" ? { not: null } : assigned === "unassigned" ? null : undefined,
