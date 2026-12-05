@@ -9,7 +9,8 @@ const FUNNEL_STAGES = LEAD_STATUSES.filter((s) => s !== "lost") as Exclude<
 >[];
 
 export async function getLeadFunnel() {
-  const counts = await prisma.lead.groupBy({ by: ["status"], _count: { _all: true } });
+  // The working pipeline only: archived leads were replaced by a newer list.
+  const counts = await prisma.lead.groupBy({ by: ["status"], where: { archivedAt: null }, _count: { _all: true } });
   const byStatus = Object.fromEntries(counts.map((c) => [c.status, c._count._all]));
   const total = counts.reduce((sum, c) => sum + c._count._all, 0);
   const converted = byStatus["converted"] ?? 0;
@@ -26,7 +27,7 @@ export async function getLeadFunnel() {
 }
 
 export async function getLeadsBySource() {
-  const rows = await prisma.lead.groupBy({ by: ["source"], _count: { _all: true } });
+  const rows = await prisma.lead.groupBy({ by: ["source"], where: { archivedAt: null }, _count: { _all: true } });
   return rows
     .map((r) => ({ source: r.source, count: r._count._all }))
     .sort((a, b) => b.count - a.count);
@@ -35,7 +36,7 @@ export async function getLeadsBySource() {
 export async function getLostReasonBreakdown() {
   const rows = await prisma.lead.groupBy({
     by: ["lostReason"],
-    where: { status: "lost" },
+    where: { status: "lost", archivedAt: null },
     _count: { _all: true },
   });
   return rows
@@ -117,7 +118,7 @@ export async function getFirstContactStats() {
     : null;
 
   const staleNewLeads = await prisma.lead.findMany({
-    where: { status: "new" },
+    where: { status: "new", archivedAt: null },
     orderBy: { createdAt: "asc" },
     take: 5,
   });

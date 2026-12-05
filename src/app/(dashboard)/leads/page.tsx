@@ -32,14 +32,17 @@ export default async function LeadsPage({
 }: {
   searchParams: Promise<{ status?: string; section?: string; assigned?: string; gender?: string; page?: string }>;
 }) {
-  await requireRole([...MANAGER_ROLES]);
+  const session = await requireRole([...MANAGER_ROLES]);
   const params = await searchParams;
   const { locale, t } = await getDictionary();
 
   const page = Math.max(1, Number(params.page) || 1);
   const genderActive = Boolean(params.gender && params.gender !== "all");
 
+  // Archived leads have been replaced by a newer list; they live on in
+  // history and reports, not here.
   const where = {
+    archivedAt: null,
     status: params.status || undefined,
     section: params.section || undefined,
     assignedStaffId:
@@ -64,11 +67,11 @@ export default async function LeadsPage({
     // but still respect section/assigned, matching what "Leads" here means.
     prisma.lead.groupBy({
       by: ["status"],
-      where: { section: params.section || undefined, assignedStaffId: where.assignedStaffId },
+      where: { archivedAt: null, section: params.section || undefined, assignedStaffId: where.assignedStaffId },
       _count: { _all: true },
     }),
     prisma.lead.count({
-      where: { status: params.status || undefined, assignedStaffId: where.assignedStaffId, section: null },
+      where: { archivedAt: null, status: params.status || undefined, assignedStaffId: where.assignedStaffId, section: null },
     }),
   ]);
 
@@ -114,6 +117,11 @@ export default async function LeadsPage({
           </p>
         </div>
         <div className="flex gap-2">
+          {session.user.role === "admin" && (
+            <Link href="/leads/import" className={cn(buttonVariants({ variant: "outline" }))}>
+              {t.leadImport.open}
+            </Link>
+          )}
           <Link href={exportHref} className={cn(buttonVariants({ variant: "outline" }))}>
             {t.leadsPage.exportCsv}
           </Link>

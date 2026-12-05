@@ -65,6 +65,16 @@ model Lead {
   assignedStaffId String?
   assignedStaff   Staff? @relation("LeadAssignedStaff", fields: [assignedStaffId], references: [id])
 
+  // Set when the lead is taken off everyone's working lists, for example when a
+  // fresh list replaces the old one. The lead and its call history stay, so
+  // reports for past months still add up; it just stops being worked.
+  archivedAt DateTime?
+
+  // Where a bulk-imported lead came from, and its place in that list (0 = call
+  // first). Lets the next batch be handed out from where the last one stopped.
+  importBatch String?
+  importRank  Int?
+
   convertedClient Client?
   sessions        Session[]            @relation("SessionLead")
   activityLogs    ActivityLog[]        @relation("ActivityLogLead")
@@ -73,6 +83,8 @@ model Lead {
   @@index([status])
   @@index([assignedStaffId])
   @@index([createdAt])
+  @@index([archivedAt])
+  @@index([importBatch, importRank])
 }
 
 // One row per contact attempt a staff member logs against a lead — how they

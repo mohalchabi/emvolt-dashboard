@@ -35,7 +35,8 @@ export default async function MyLeadsPage() {
 
   const leads = await prisma.lead.findMany({
     where: { assignedStaffId: session.user.id },
-    orderBy: { createdAt: "desc" },
+    // Leads from one import share a timestamp; within it, call the best first.
+    orderBy: [{ createdAt: "desc" }, { importRank: "asc" }],
   });
 
   const reachedToday = await prisma.leadContactAttempt
