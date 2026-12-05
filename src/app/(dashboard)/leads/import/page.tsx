@@ -4,13 +4,14 @@ import { prisma } from "@/lib/db";
 import { requireRole } from "@/lib/auth-helpers";
 import { getDictionary } from "@/lib/i18n";
 import { label } from "@/lib/constants";
-import { LeadImporter, LeadAssigner } from "@/components/leads/lead-importer";
+import { LeadImporter, LeadAssigner, DailyHandout } from "@/components/leads/lead-importer";
+import { formatGymDate } from "@/lib/time";
 
 export default async function LeadImportPage() {
   await requireRole(["admin"]);
   const { locale, t } = await getDictionary();
 
-  const [activeLeads, staff, totals, unassigned] = await Promise.all([
+  const [activeLeads, staff, totals, unassigned, plan, runs, pool] = await Promise.all([
     prisma.lead.count({ where: { archivedAt: null } }),
     prisma.staff.findMany({
       where: { active: true, role: { not: "admin" } },
@@ -28,7 +29,16 @@ export default async function LeadImportPage() {
       where: { archivedAt: null, importBatch: { not: null }, assignedStaffId: null, status: "new" },
       _count: { _all: true },
     }),
+    prisma.leadAutoAssign.findMany({ select: { staffId: true, dailyCount: true } }),
+    prisma.leadAutoAssignRun.findMany({ orderBy: { day: "desc" }, take: 5 }),
+    prisma.lead.count({ where: { archivedAt: null, assignedStaffId: null, status: "new", importBatch: { not: null } } }),
   ]);
+
+  const people = staff.map((s) => ({
+    id: s.id,
+    name: s.name,
+    detail: [label(s.role, locale), s.section ? label(s.section, locale) : null].filter(Boolean).join(" · "),
+  }));
 
   const left = new Map(unassigned.map((u) => [u.importBatch, u._count._all]));
   const lists = totals
@@ -59,15 +69,15 @@ export default async function LeadImportPage() {
         pt: label("pt", locale),
       }} />
 
-      <LeadAssigner
-        lists={lists}
-        staff={staff.map((s) => ({
-          id: s.id,
-          name: s.name,
-          detail: [label(s.role, locale), s.section ? label(s.section, locale) : null].filter(Boolean).join(" · "),
-        }))}
+      <DailyHandout
+        staff={people}
+        plan={Object.fromEntries(plan.map((p) => [p.staffId, p.dailyCount]))}
+        pool={pool}
+        runs={runs.map((r) => ({ date: formatGymDate(r.day, locale), count: r.assigned }))}
         t={t.leadImport}
       />
+
+      <LeadAssigner lists={lists} staff={people} t={t.leadImport} />
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { prisma } from "@/lib/db";
 import { requireRole } from "@/lib/auth-helpers";
 import { normalizeSaudiPhone } from "@/lib/phone";
 import { SECTIONS, TRAINING_TYPES } from "@/lib/constants";
-import { sendSms } from "@/lib/notify/unifonic-sms";
+import { dealLeads } from "@/lib/lead-dealing";
 
 /**
  * Replacing the lead list from a spreadsheet, in three steps the import page
@@ -155,58 +155,14 @@ export async function assignFromImport(input: z.input<typeof assignSchema>): Pro
   const { batch, plan } = parsed.data;
 
   try {
-    const staff = await prisma.staff.findMany({
-      where: { id: { in: plan.map((p) => p.staffId) }, active: true },
-      select: { id: true, name: true, phone: true },
-    });
-    if (staff.length !== new Set(plan.map((p) => p.staffId)).size) {
+    const active = await prisma.staff.count({ where: { id: { in: plan.map((p) => p.staffId) }, active: true } });
+    if (active !== new Set(plan.map((p) => p.staffId)).size) {
       return { ok: false, error: "One of the people chosen is no longer active. Reload the page." };
     }
 
-    const wanted = plan.reduce((sum, p) => sum + p.count, 0);
-    const pool = await prisma.lead.findMany({
-      where: { importBatch: batch, archivedAt: null, assignedStaffId: null, status: "new" },
-      orderBy: { importRank: "asc" },
-      take: wanted,
-      select: { id: true },
-    });
-    if (pool.length === 0) return { ok: false, error: "There are no unassigned leads left in this list." };
-
-    // Deal like cards: one each in turn, skipping anyone whose count is full.
-    const hands = new Map(plan.map((p) => [p.staffId, [] as string[]]));
-    let i = 0;
-    for (const lead of pool) {
-      for (let tries = 0; tries < plan.length; tries++) {
-        const p = plan[(i + tries) % plan.length];
-        const hand = hands.get(p.staffId)!;
-        if (hand.length < p.count) {
-          hand.push(lead.id);
-          i = (i + tries + 1) % plan.length;
-          break;
-        }
-      }
-    }
-
-    await prisma.$transaction(
-      [...hands].flatMap(([staffId, ids]) => {
-        if (ids.length === 0) return [];
-        const name = staff.find((s) => s.id === staffId)!.name;
-        return [
-          prisma.lead.updateMany({ where: { id: { in: ids } }, data: { assignedStaffId: staffId } }),
-          prisma.activityLog.createMany({
-            data: ids.map((leadId) => ({ leadId, authorId: session.user.id, text: `Assigned to ${name}.` })),
-          }),
-        ];
-      })
-    );
-
-    for (const s of staff) {
-      const count = hands.get(s.id)!.length;
-      if (s.phone && count > 0) {
-        await sendSms(s.phone, `${count} new leads assigned to you. Open the app to start reaching out.`).catch((err) =>
-          console.error(`Failed to SMS ${s.phone} about imported leads:`, err)
-        );
-      }
+    const assigned = await dealLeads({ plan, batch, matchSection: false, authorId: session.user.id });
+    if (assigned.every((a) => a.count === 0)) {
+      return { ok: false, error: "There are no unassigned leads left in this list." };
     }
 
     const remaining = await prisma.lead.count({
@@ -216,13 +172,38 @@ export async function assignFromImport(input: z.input<typeof assignSchema>): Pro
     revalidatePath("/leads");
     revalidatePath("/leads/import");
     revalidatePath("/my-leads");
-    return {
-      ok: true,
-      assigned: staff.map((s) => ({ staffId: s.id, name: s.name, count: hands.get(s.id)!.length })),
-      remaining,
-    };
+    return { ok: true, assigned, remaining };
   } catch (err) {
     console.error("assignFromImport failed", err);
     return { ok: false, error: "Could not assign the leads. Nothing was changed." };
+  }
+}
+
+const dailySchema = z.object({
+  plan: z.array(z.object({ staffId: z.string().min(1), count: z.number().int().min(0).max(200) })),
+});
+
+export type SaveDailyResult = { ok: true; people: number } | { ok: false; error: string };
+
+/**
+ * Sets who gets leads every working morning and how many. Replaces the whole
+ * plan, so clearing someone's number takes them out of it.
+ */
+export async function saveDailyHandout(input: z.input<typeof dailySchema>): Promise<SaveDailyResult> {
+  await requireRole(["admin"]);
+  const parsed = dailySchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Each daily number has to be between 0 and 200." };
+  const plan = parsed.data.plan.filter((p) => p.count > 0);
+
+  try {
+    await prisma.$transaction([
+      prisma.leadAutoAssign.deleteMany({}),
+      prisma.leadAutoAssign.createMany({ data: plan.map((p) => ({ staffId: p.staffId, dailyCount: p.count })) }),
+    ]);
+    revalidatePath("/leads/import");
+    return { ok: true, people: plan.length };
+  } catch (err) {
+    console.error("saveDailyHandout failed", err);
+    return { ok: false, error: "Could not save the daily handout. Nothing was changed." };
   }
 }

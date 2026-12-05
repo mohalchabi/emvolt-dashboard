@@ -117,6 +117,9 @@ export default async function LeadsPage({
           </p>
         </div>
         <div className="flex gap-2">
+          <Link href="/reports/leads" className={cn(buttonVariants({ variant: "outline" }))}>
+            {t.leadsPage.activity}
+          </Link>
           {session.user.role === "admin" && (
             <Link href="/leads/import" className={cn(buttonVariants({ variant: "outline" }))}>
               {t.leadImport.open}

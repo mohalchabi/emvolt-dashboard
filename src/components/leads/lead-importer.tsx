@@ -2,13 +2,13 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { FileSpreadsheet, Upload, Users } from "lucide-react";
+import { CalendarClock, FileSpreadsheet, Upload, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { readSpreadsheet, scanForLeads, type ImportScan, type ScanError } from "@/lib/lead-import";
-import { archiveActiveLeads, importLeadChunk, assignFromImport } from "@/lib/actions/lead-import";
+import { archiveActiveLeads, importLeadChunk, assignFromImport, saveDailyHandout } from "@/lib/actions/lead-import";
 import type { Dictionary, Locale } from "@/lib/i18n";
 
 type T = Dictionary["leadImport"];
@@ -403,6 +403,130 @@ export function LeadAssigner({
             )}
           </>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * The standing order: who gets fresh leads every working morning, and how many.
+ * Saving replaces the whole plan, so an empty box takes that person out of it.
+ */
+export function DailyHandout({
+  staff,
+  plan,
+  pool,
+  runs,
+  t,
+}: {
+  staff: { id: string; name: string; detail: string }[];
+  plan: Record<string, number>;
+  /** Unassigned imported leads still waiting. */
+  pool: number;
+  runs: { date: string; count: number }[];
+  t: T;
+}) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [counts, setCounts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(plan).map(([id, n]) => [id, String(n)]))
+  );
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const perDay = staff.reduce((sum, s) => sum + Math.max(0, Math.floor(Number(counts[s.id] || 0))), 0);
+  const savedPerDay = Object.values(plan).reduce((a, b) => a + b, 0);
+
+  function save() {
+    setMessage(null);
+    startTransition(async () => {
+      const res = await saveDailyHandout({
+        plan: staff.map((s) => ({ staffId: s.id, count: Math.max(0, Math.floor(Number(counts[s.id] || 0))) })),
+      });
+      if (!res.ok) return setMessage({ ok: false, text: res.error });
+      setMessage({ ok: true, text: res.people > 0 ? fill(t.dailySaved, { people: res.people }) : t.dailyCleared });
+      router.refresh();
+    });
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <CalendarClock className="size-4 text-primary" />
+          {t.dailyTitle}
+        </CardTitle>
+        <CardDescription>{t.dailySubtitle}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <p className="text-sm">
+          {savedPerDay > 0 ? fill(t.dailyTotal, { count: savedPerDay }) : t.dailyOff}
+          <span className="text-muted-foreground">
+            {" · "}
+            {fill(t.dailyPool, { count: pool.toLocaleString("en-US") })}
+            {savedPerDay > 0 && `, ${fill(t.dailyLasts, { days: Math.floor(pool / savedPerDay) })}`}
+          </span>
+        </p>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium">{t.dailyPerPerson}</span>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {staff.map((s) => (
+              <label
+                key={s.id}
+                htmlFor={`lead-daily-${s.id}`}
+                className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2"
+              >
+                <span className="flex min-w-0 flex-col">
+                  <bdi className="truncate text-sm font-medium">{s.name}</bdi>
+                  <span className="truncate text-xs text-muted-foreground">{s.detail}</span>
+                </span>
+                <Input
+                  id={`lead-daily-${s.id}`}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={200}
+                  placeholder="0"
+                  value={counts[s.id] ?? ""}
+                  onChange={(e) => setCounts((c) => ({ ...c, [s.id]: e.target.value }))}
+                  className="w-20 text-center tabular-nums"
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <Button className="w-fit" disabled={isPending} onClick={save}>
+          {t.dailySave}
+          {perDay > 0 && <span className="tabular-nums opacity-80">· {perDay}</span>}
+        </Button>
+        {message && (
+          <p
+            className={
+              message.ok
+                ? "rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm"
+                : "rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+            }
+            role={message.ok ? "status" : "alert"}
+          >
+            {message.text}
+          </p>
+        )}
+
+        <div className="flex flex-col gap-1.5 border-t border-border pt-4">
+          <span className="text-xs font-medium text-muted-foreground">{t.dailyRecent}</span>
+          {runs.length === 0 ? (
+            <p className="text-xs text-muted-foreground">{t.dailyNone}</p>
+          ) : (
+            <ul className="flex flex-col gap-1 text-sm">
+              {runs.map((r) => (
+                <li key={r.date} className="tabular-nums">
+                  <bdi>{fill(t.dailyRun, { date: r.date, count: r.count })}</bdi>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </CardContent>
     </Card>
   );
