@@ -683,6 +683,7 @@ export const ar: Dictionary = {
       today: "اليوم",
       yesterday: "أمس",
       this_week: "هذا الأسبوع",
+      last_week: "الأسبوع الماضي",
       this_month: "هذا الشهر",
       last_month: "الشهر الماضي",
       last_30: "آخر ٣٠ يوماً",
