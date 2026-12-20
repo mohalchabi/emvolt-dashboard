@@ -18,6 +18,7 @@ export const REPORT_PERIODS = [
   "today",
   "yesterday",
   "this_week",
+  "last_week",
   "this_month",
   "last_month",
   "last_30",
@@ -52,6 +53,10 @@ export function periodRange(period: ReportPeriod): { start: Date | null; end: Da
     }
     case "this_week":
       return { start: startOfGymWeek(now), end: endOfGymWeek(now) };
+    case "last_week": {
+      const w = addGymDays(now, -7);
+      return { start: startOfGymWeek(w), end: endOfGymWeek(w) };
+    }
     case "this_month":
       return { start: startOfGymMonth(now), end: endOfGymMonth(now) };
     case "last_month": {

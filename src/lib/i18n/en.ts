@@ -685,6 +685,7 @@ export const en = {
       today: "Today",
       yesterday: "Yesterday",
       this_week: "This week",
+      last_week: "Last week",
       this_month: "This month",
       last_month: "Last month",
       last_30: "Last 30 days",
