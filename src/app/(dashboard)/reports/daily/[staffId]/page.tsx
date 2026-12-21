@@ -7,6 +7,7 @@ import { getDictionary } from "@/lib/i18n";
 import { getStaffDay } from "@/lib/daily-report";
 import { gymDayFromKey, gymDayKey, startOfGymDay } from "@/lib/time";
 import { DailyReportView } from "@/components/reports/daily-report-view";
+import { EodPdfButton } from "@/components/reports/eod-pdf-button";
 
 /** One person's day, opened from the manager's list. */
 export default async function StaffDayPage({
@@ -27,13 +28,16 @@ export default async function StaffDayPage({
 
   return (
     <div className="flex max-w-3xl flex-col gap-5">
-      <Link
-        href={`/reports/daily?day=${gymDayKey(day)}`}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground print:hidden"
-      >
-        <ArrowLeft className="size-4 rtl:rotate-180" />
-        {t.dailyReports.backToList}
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <Link
+          href={`/reports/daily?day=${gymDayKey(day)}`}
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-4 rtl:rotate-180" />
+          {t.dailyReports.backToList}
+        </Link>
+        <EodPdfButton key={`${staffId}-${gymDayKey(day)}`} staffId={staffId} dayKey={gymDayKey(day)} t={t.eodPdf} />
+      </div>
 
       <DailyReportView day={report} t={t.dailyReport} common={t.attendance} locale={locale} />
     </div>
