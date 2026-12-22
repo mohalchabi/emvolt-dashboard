@@ -196,3 +196,9 @@ export function formatGymMonth(at: Date, locale: string): string {
     timeZone: GYM_TIME_ZONE,
   }).format(at);
 }
+
+/** Minutes since midnight on the gym's clock, for placing things on a day timeline. */
+export function gymMinuteOfDay(at: Date): number {
+  const fields = toGymFields(at);
+  return fields.getUTCHours() * 60 + fields.getUTCMinutes();
+}

@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { startOfGymDay, endOfGymDay, gymDayKey } from "@/lib/time";
+import { startOfGymDay, endOfGymDay, gymDayKey, addGymDays, eachGymDay } from "@/lib/time";
 import { DAILY_LEAD_TARGET } from "@/lib/constants";
 
 /**
@@ -32,6 +32,14 @@ export type DayContact = {
   notes: string | null;
 };
 
+export type DayClock = {
+  id: string;
+  kind: string;
+  at: Date;
+  departureReason: string | null;
+  note: string | null;
+};
+
 export type StaffDay = {
   staff: { id: string; name: string; role: string };
   day: Date;
@@ -41,6 +49,8 @@ export type StaffDay = {
   workedMinutes: number | null;
   remarks: string | null;
   issues: string | null;
+  /** Every clock in and out of the day, in order. */
+  clockEvents: DayClock[];
   /** Whether they have actually filed one, as opposed to this being derived. */
   filed: boolean;
   classes: DayClass[];
@@ -125,6 +135,13 @@ export async function getStaffDay(staffId: string, day: Date): Promise<StaffDay 
         : null,
     remarks: report?.remarks ?? null,
     issues: report?.issues ?? null,
+    clockEvents: clockEvents.map((e) => ({
+      id: e.id,
+      kind: e.kind,
+      at: e.at,
+      departureReason: e.departureReason,
+      note: e.note,
+    })),
     filed: report !== null,
     classes: sessions.map((s) => ({
       id: s.id,
@@ -165,4 +182,84 @@ function sessionWindowFor(dayStart: Date) {
     start: new Date(year, month - 1, date, 0, 0, 0, 0),
     end: new Date(year, month - 1, date, 23, 59, 59, 999),
   };
+}
+
+export type HistoryDay = {
+  /** `yyyy-MM-dd` at the gym. */
+  key: string;
+  day: Date;
+  leadsReached: number;
+  sessionsDone: number;
+  workedMinutes: number | null;
+};
+
+/**
+ * The `days` gym days ending on `day`, oldest first, for the trend chart on
+ * the end-of-day PDF. Counted the same way as `getStaffDay` so the last bar
+ * always agrees with the figures printed above it.
+ */
+export async function getStaffHistory(staffId: string, day: Date, days = 7): Promise<HistoryDay[]> {
+  const last = startOfGymDay(day);
+  const first = startOfGymDay(addGymDays(last, -(days - 1)));
+  const end = endOfGymDay(last);
+  const firstWindow = sessionWindowFor(first);
+  const lastWindow = sessionWindowFor(last);
+
+  const [contacts, sessions, clocks] = await Promise.all([
+    prisma.leadContactAttempt.findMany({
+      where: { staffId, createdAt: { gte: first, lte: end } },
+      select: { createdAt: true, leadId: true },
+    }),
+    prisma.session.findMany({
+      where: {
+        trainerId: staffId,
+        status: "completed",
+        datetime: { gte: firstWindow.start, lte: lastWindow.end },
+      },
+      select: { datetime: true },
+    }),
+    prisma.clockEvent.findMany({
+      where: { staffId, at: { gte: first, lte: end } },
+      orderBy: { at: "asc" },
+      select: { kind: true, at: true },
+    }),
+  ]);
+
+  const reached = new Map<string, Set<string>>();
+  for (const c of contacts) {
+    const k = gymDayKey(c.createdAt);
+    if (!reached.has(k)) reached.set(k, new Set());
+    reached.get(k)!.add(c.leadId);
+  }
+  // Session datetimes are wall-clock values (see sessionWindowFor), so their
+  // calendar date is read straight off the stored fields.
+  const done = new Map<string, number>();
+  for (const s of sessions) {
+    const d = s.datetime;
+    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    done.set(k, (done.get(k) ?? 0) + 1);
+  }
+  const shifts = new Map<string, { firstIn?: Date; lastOut?: Date }>();
+  for (const e of clocks) {
+    const k = gymDayKey(e.at);
+    const s = shifts.get(k) ?? {};
+    if (e.kind === "in" && !s.firstIn) s.firstIn = e.at;
+    if (e.kind === "out") s.lastOut = e.at;
+    shifts.set(k, s);
+  }
+
+  return eachGymDay(first, last).map((d) => {
+    const key = gymDayKey(d);
+    const shift = shifts.get(key);
+    return {
+      key,
+      day: d,
+      leadsReached: reached.get(key)?.size ?? 0,
+      sessionsDone: done.get(key) ?? 0,
+      workedMinutes:
+        shift?.firstIn && shift?.lastOut && shift.lastOut > shift.firstIn
+          ? Math.round((shift.lastOut.getTime() - shift.firstIn.getTime()) / 60_000)
+          : null,
+    };
+  });
 }

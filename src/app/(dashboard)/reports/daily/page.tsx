@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DayPicker } from "@/components/attendance/day-picker";
+import { EodPdfButton } from "@/components/reports/eod-pdf-button";
 
 /**
  * Everyone's day, for whoever has to ask why it went the way it did.
@@ -62,6 +63,7 @@ export default async function DailyReportsPage({
       </div>
 
       <DayPicker day={dayKey} isToday={isToday} t={t.attendance} />
+      {isToday && <p className="-mt-3 text-xs text-muted-foreground">{t.eodPdf.readyAt}</p>}
 
       <div className="flex flex-col gap-3">
         {ranked.map((d) => (
@@ -89,6 +91,7 @@ export default async function DailyReportsPage({
                   <FileText className="size-4" />
                   {c.open}
                 </Button>
+                <EodPdfButton key={`${d.staff.id}-${dayKey}`} staffId={d.staff.id} dayKey={dayKey} t={t.eodPdf} />
               </div>
             </CardHeader>
             <CardContent className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
