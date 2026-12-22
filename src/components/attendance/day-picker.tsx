@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Dictionary } from "@/lib/i18n";
@@ -10,6 +10,10 @@ import type { Dictionary } from "@/lib/i18n";
  *
  * The day is carried in the URL rather than in state so the page stays a
  * server component and a manager can bookmark or share a particular day.
+ *
+ * It stays on whichever page it sits on. It used to always go to the
+ * attendance page, so stepping back a day on the daily reports landed on
+ * Clock In / Out instead of yesterday's reports.
  */
 export function DayPicker({
   day,
@@ -22,9 +26,10 @@ export function DayPicker({
   t: Dictionary["attendance"];
 }) {
   const router = useRouter();
+  const pathname = usePathname();
 
   function go(to: string) {
-    router.push(`/attendance?day=${to}`);
+    router.push(`${pathname}?day=${to}`);
   }
 
   function shift(days: number) {
