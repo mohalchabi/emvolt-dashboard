@@ -48,13 +48,18 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ staffId: st
 
   const key = gymDayKey(day);
   const pdf = await htmlToPdf(html, `EmVolt · ${key}`);
-  const slug = staffDay.staff.name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "staff";
-  const filename = `EmVolt-EOD-${slug}-${key}.pdf`;
+  // "Nermeen Daily Report 21-12-2026.pdf": the name a manager sees when it
+  // lands in WhatsApp, so it reads as words rather than a slug.
+  const [y, m, d] = key.split("-");
+  const person = staffDay.staff.name.replace(/[\\/:*?"<>|\r\n]+/g, " ").trim() || "Staff";
+  const filename = `${person} Daily Report ${d}-${m}-${y}.pdf`;
+  // Plain-ASCII fallback for the few clients that ignore filename*.
+  const asciiName = filename.replace(/[^\x20-\x7E]+/g, "").replace(/\s+/g, " ").trim() || `Daily Report ${d}-${m}-${y}.pdf`;
 
   return new NextResponse(Buffer.from(pdf), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="EmVolt-EOD-${key}.pdf"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      "Content-Disposition": `inline; filename="${asciiName.replace(/"/g, "")}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
       "Cache-Control": "private, no-store",
     },
   });

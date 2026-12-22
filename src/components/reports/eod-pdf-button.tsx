@@ -44,7 +44,7 @@ export function EodPdfButton({
       const res = await fetch(`/api/reports/eod/${encodeURIComponent(staffId)}?day=${encodeURIComponent(dayKey)}`);
       if (!res.ok || res.headers.get("content-type") !== "application/pdf") throw new Error(String(res.status));
       const blob = await res.blob();
-      const name = filenameFrom(res.headers.get("content-disposition")) ?? `EmVolt-EOD-${dayKey}.pdf`;
+      const name = filenameFrom(res.headers.get("content-disposition")) ?? `Daily Report ${dayKey.split("-").reverse().join("-")}.pdf`;
       const f = new File([blob], name, { type: "application/pdf" });
       setFile(f);
       setUrl(URL.createObjectURL(f));
